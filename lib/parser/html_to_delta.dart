@@ -140,14 +140,8 @@ class HtmlToDelta {
         }
       }
       final dom.Node? nextNode = nodesToProcess.elementAtOrNull(i + 1);
-
-      bool nextIsBlock = nextNode is dom.Element ? nextNode.isBlock : false;
-      if (isBlockValidator != null) {
-        nextIsBlock = isBlockValidator?.call(nextNode is dom.Element
-                ? nextNode.localName ?? 'no-localname'
-                : 'text-node') ??
-            false;
-      }
+      final bool shouldInsertNewLine = _shouldInsertNewLineAfter(node);
+      final bool nextIsBlock = _isNextABlock(nextNode, shouldInsertNewLine);
 
       final List<Operation> operations = nodeToOperation(
         node,
@@ -160,17 +154,19 @@ class HtmlToDelta {
         for (final op in operations) {
           delta.insert(op.data, op.attributes);
         }
+      } else if (nextIsBlock &&
+          delta.isNotEmpty &&
+          !_endsWithNewLine(delta.last)) {
+        delta.insert('\n');
       }
-      final bool? shouldInsertNewLine = shouldInsertANewLine?.call(
-          node is dom.Element ? node.localName ?? 'no-localname' : 'text-node');
-      if (shouldInsertNewLine != null && shouldInsertNewLine) {
+      if (shouldInsertNewLine) {
         delta.insert('\n');
       }
     }
     //ensure insert a new line at the final to avoid any conflict with assertions
     if (delta.isNotEmpty) {
       final Operation lastOpdata = delta.last;
-      final bool lastDataIsNotNewLine = lastOpdata.data.toString() != '\n';
+      final bool lastDataIsNotNewLine = !_endsWithNewLine(lastOpdata);
       final bool hasAttributes = lastOpdata.attributes != null;
       if (lastDataIsNotNewLine && hasAttributes ||
           lastDataIsNotNewLine ||
@@ -226,17 +222,8 @@ class HtmlToDelta {
         }
       }
       final dom.Node? nextNode = nodesToProcess.elementAtOrNull(i + 1);
-      bool nextIsBlock = nextNode == null
-          ? false
-          : nextNode is! dom.Element
-              ? false
-              : nextNode.isBlock;
-      if (isBlockValidator != null) {
-        nextIsBlock = isBlockValidator?.call(nextNode is dom.Element
-                ? nextNode.localName ?? 'no-localname'
-                : 'text-node') ??
-            false;
-      }
+      final bool shouldInsertNewLine = _shouldInsertNewLineAfter(node);
+      final bool nextIsBlock = _isNextABlock(nextNode, shouldInsertNewLine);
       final List<Operation> operations = nodeToOperation(
         node,
         htmlToOp,
@@ -247,16 +234,18 @@ class HtmlToDelta {
         for (final op in operations) {
           delta.insert(op.data, op.attributes);
         }
+      } else if (nextIsBlock &&
+          delta.isNotEmpty &&
+          !_endsWithNewLine(delta.last)) {
+        delta.insert('\n');
       }
-      final bool? shouldInsertNewLine = shouldInsertANewLine?.call(
-          node is dom.Element ? node.localName ?? 'no-localname' : 'text-node');
-      if (shouldInsertNewLine != null && shouldInsertNewLine) {
+      if (shouldInsertNewLine) {
         delta.insert('\n');
       }
     }
     //ensure insert a new line at the final to avoid any conflict with assertions
     final Operation lastOpdata = delta.last;
-    final bool lastDataIsNotNewLine = lastOpdata.data.toString() != '\n';
+    final bool lastDataIsNotNewLine = !_endsWithNewLine(lastOpdata);
     final bool hasAttributes = lastOpdata.attributes != null;
     if (lastDataIsNotNewLine && hasAttributes ||
         lastDataIsNotNewLine ||
@@ -294,8 +283,8 @@ class HtmlToDelta {
     }
     if (node is dom.Element) {
       if (blackNodesList.contains(node.localName)) {
-        if (nextIsBlock) operations.add(Operation.insert('\n'));
         operations.add(Operation.insert(node.text));
+        if (nextIsBlock) operations.add(Operation.insert('\n'));
         return operations;
       }
       List<Operation> ops = htmlToOp.resolveCurrentElement(
@@ -307,11 +296,36 @@ class HtmlToDelta {
       // Check if the nextElement is a block AND if the last
       // operation already has a new line, this would otherwise
       // create a double new line
-      if (nextIsBlock && operations.lastOrNull?.data != '\n') {
+      final bool needsNewLine = operations.isEmpty
+          ? node.isBlock
+          : !_endsWithNewLine(operations.last);
+      if (nextIsBlock && needsNewLine) {
         operations.add(Operation.insert('\n'));
       }
     }
 
     return operations;
+  }
+
+  bool _shouldInsertNewLineAfter(dom.Node node) =>
+      shouldInsertANewLine?.call(_nameOf(node)) ?? false;
+
+  bool _isNextABlock(dom.Node? nextNode, bool shouldInsertNewLine) {
+    if (isBlockValidator != null) {
+      return isBlockValidator!.call(_nameOf(nextNode));
+    }
+    if (nextNode is! dom.Element) return false;
+    // `shouldInsertANewLine` is the documented way to separate paragraphs (#17),
+    // do not separate them twice
+    if (nextNode.isParagraph && shouldInsertNewLine) return false;
+    return nextNode.isBlock;
+  }
+
+  String _nameOf(dom.Node? node) =>
+      node is dom.Element ? node.localName ?? 'no-localname' : 'text-node';
+
+  bool _endsWithNewLine(Operation operation) {
+    final Object? data = operation.data;
+    return data is String && data.endsWith('\n');
   }
 }

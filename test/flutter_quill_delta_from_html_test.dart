@@ -2,6 +2,7 @@ import 'package:dart_quill_delta/dart_quill_delta.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_quill_delta_from_html/parser/pullquote_block_example.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
+import 'package:html/parser.dart' as dparser;
 
 void main() {
   group('HtmlToDelta tests', () {
@@ -490,5 +491,79 @@ void main() {
       ..insert('\n');
 
     expect(delta, expectedDelta);
+  });
+
+  group('Paragraph line breaks', () {
+    void expectText(String html, String expected, {HtmlToDelta? converter}) {
+      converter ??= HtmlToDelta();
+      final expectedDelta = Delta()..insert(expected);
+
+      expect(converter.convert(html), expectedDelta, reason: html);
+      expect(
+        converter.convertDocument(dparser.parse(html)),
+        expectedDelta,
+        reason: 'convertDocument: $html',
+      );
+    }
+
+    test('Consecutive paragraphs are on their own line', () {
+      expectText('<p>A</p><p>B</p>', 'A\nB\n');
+      expectText('<div>A</div><p>B</p>', 'A\nB\n');
+      expectText('<span>A</span><p>B</p>', 'A\nB\n');
+    });
+
+    test('Empty paragraph is a single blank line', () {
+      expectText('<p>A</p><p><br></p><p>B</p>', 'A\n\nB\n');
+      expectText('<p>A</p><p></p><p>B</p>', 'A\n\nB\n');
+      expectText('<p>A</p><p><br></p>', 'A\n\n');
+    });
+
+    test('Paragraphs with inline styles', () {
+      const html = '<p>A</p><p><br></p><p><b>x</b> B</p><p>C</p>';
+
+      final expectedDelta = Delta()
+        ..insert('A\n\n')
+        ..insert('x', {'bold': true})
+        ..insert(' B\nC\n');
+
+      expect(HtmlToDelta().convert(html), expectedDelta);
+    });
+
+    test('Aligned paragraph keeps its own line', () {
+      const html = '<p>A</p><p align="center">B</p><p>C</p>';
+
+      final expectedDelta = Delta()
+        ..insert('A\nB')
+        ..insert('\n', {'align': 'center'})
+        ..insert('C\n');
+
+      expect(HtmlToDelta().convert(html), expectedDelta);
+    });
+
+    test('No extra line when the previous node already ends with one', () {
+      expectText('<p>A<br></p><p>B</p>', 'A\nB\n');
+      expectText('<div><p>A</p></div><p>B</p>', 'A\nB\n');
+    });
+
+    test('Ignored nodes do not add a line', () {
+      expectText('<p>A</p><!-- comment --><p>B</p>', 'A\nB\n');
+      expectText('<body><unknown></unknown><p>A</p></body>', 'A\n');
+    });
+
+    test('shouldInsertANewLine does not separate paragraphs twice', () {
+      expectText(
+        '<p>A</p><p>B</p>',
+        'A\nB\n',
+        converter: HtmlToDelta(shouldInsertANewLine: (name) => name == 'p'),
+      );
+    });
+
+    test('blackNodesList keeps the line break after the text', () {
+      expectText(
+        '<p>A</p><p>B</p>',
+        'A\nB\n',
+        converter: HtmlToDelta(blackNodesList: ['p']),
+      );
+    });
   });
 }
