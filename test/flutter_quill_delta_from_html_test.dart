@@ -2,6 +2,8 @@ import 'package:dart_quill_delta/dart_quill_delta.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_quill_delta_from_html/parser/pullquote_block_example.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as dparser;
 
 void main() {
   group('HtmlToDelta tests', () {
@@ -491,4 +493,87 @@ void main() {
 
     expect(delta, expectedDelta);
   });
+
+  group('Custom blocks matching a supported tag', () {
+    void expectDelta(
+      String html,
+      Delta expected, {
+      required List<CustomHtmlPart> customBlocks,
+    }) {
+      final converter = HtmlToDelta(customBlocks: customBlocks);
+
+      expect(converter.convert(html), expected, reason: html);
+      expect(
+        converter.convertDocument(dparser.parse(html)),
+        expected,
+        reason: 'convertDocument: $html',
+      );
+    }
+
+    test('Default conversion is skipped', () {
+      final customBlocks = [_ClassBlock('x', '[custom]\n')];
+
+      expectDelta(
+        '<p class="x">A</p><p>B</p>',
+        Delta()..insert('[custom]\nB\n'),
+        customBlocks: customBlocks,
+      );
+      expectDelta(
+        '<h1 class="x">A</h1><p>B</p>',
+        Delta()..insert('[custom]\nB\n'),
+        customBlocks: customBlocks,
+      );
+    });
+
+    test('Only the first matching custom block is used', () {
+      expectDelta(
+        '<p class="x y">A</p><p>B</p>',
+        Delta()..insert('[x]\nB\n'),
+        customBlocks: [_ClassBlock('x', '[x]\n'), _ClassBlock('y', '[y]\n')],
+      );
+    });
+
+    test('Next block starts on its own line', () {
+      final expected = Delta()
+        ..insert('[custom]\nB')
+        ..insert('\n', {'header': 1})
+        ..insert('\n');
+
+      for (final output in ['[custom]', '[custom]\n']) {
+        expectDelta(
+          '<p class="x">A</p><h1>B</h1>',
+          expected,
+          customBlocks: [_ClassBlock('x', output)],
+        );
+      }
+    });
+
+    test('A custom block can remove an element', () {
+      final customBlocks = [_ClassBlock('x', '')];
+
+      expectDelta(
+        '<p class="x">A</p><p>B</p>',
+        Delta()..insert('B\n'),
+        customBlocks: customBlocks,
+      );
+      expectDelta('<p class="x">A</p>', Delta(), customBlocks: customBlocks);
+    });
+  });
+}
+
+class _ClassBlock extends CustomHtmlPart {
+  _ClassBlock(this.className, this.output);
+
+  final String className;
+  final String output;
+
+  @override
+  bool matches(dom.Element element) => element.classes.contains(className);
+
+  @override
+  List<Operation> convert(
+    dom.Element element, {
+    Map<String, dynamic>? currentAttributes,
+  }) =>
+      [if (output.isNotEmpty) Operation.insert(output)];
 }

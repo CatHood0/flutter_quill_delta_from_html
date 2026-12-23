@@ -124,21 +124,6 @@ class HtmlToDelta {
 
     for (int i = 0; i < nodesToProcess.length; i++) {
       dom.Node node = nodesToProcess[i];
-      //first just verify if the customBlocks aren't empty and then store on them to
-      //validate if one of them make match with the current Node
-      if (customBlocks != null &&
-          customBlocks!.isNotEmpty &&
-          node is dom.Element) {
-        for (CustomHtmlPart customBlock in customBlocks!) {
-          if (customBlock.matches(node)) {
-            final operations = customBlock.convert(node);
-            operations.forEach((Operation op) {
-              delta.insert(op.data, op.attributes);
-            });
-            continue;
-          }
-        }
-      }
       final dom.Node? nextNode = nodesToProcess.elementAtOrNull(i + 1);
 
       bool nextIsBlock = nextNode is dom.Element ? nextNode.isBlock : false;
@@ -149,12 +134,14 @@ class HtmlToDelta {
             false;
       }
 
-      final List<Operation> operations = nodeToOperation(
-        node,
-        htmlToOp,
-        nextIsBlock,
-        transformTableAsEmbed,
-      );
+      final List<Operation> operations =
+          _customBlockToOperation(node, delta, nextIsBlock) ??
+              nodeToOperation(
+                node,
+                htmlToOp,
+                nextIsBlock,
+                transformTableAsEmbed,
+              );
 
       if (operations.isNotEmpty) {
         for (final op in operations) {
@@ -212,19 +199,6 @@ class HtmlToDelta {
 
     for (int i = 0; i < nodesToProcess.length; i++) {
       dom.Node node = nodesToProcess[i];
-      if (customBlocks != null &&
-          customBlocks!.isNotEmpty &&
-          node is dom.Element) {
-        for (var customBlock in customBlocks!) {
-          if (customBlock.matches(node)) {
-            final operations = customBlock.convert(node);
-            operations.forEach((Operation op) {
-              delta.insert(op.data, op.attributes);
-            });
-            continue;
-          }
-        }
-      }
       final dom.Node? nextNode = nodesToProcess.elementAtOrNull(i + 1);
       bool nextIsBlock = nextNode == null
           ? false
@@ -237,12 +211,14 @@ class HtmlToDelta {
                 : 'text-node') ??
             false;
       }
-      final List<Operation> operations = nodeToOperation(
-        node,
-        htmlToOp,
-        nextIsBlock,
-        transformTableAsEmbed,
-      );
+      final List<Operation> operations =
+          _customBlockToOperation(node, delta, nextIsBlock) ??
+              nodeToOperation(
+                node,
+                htmlToOp,
+                nextIsBlock,
+                transformTableAsEmbed,
+              );
       if (operations.isNotEmpty) {
         for (final op in operations) {
           delta.insert(op.data, op.attributes);
@@ -254,6 +230,7 @@ class HtmlToDelta {
         delta.insert('\n');
       }
     }
+    if (delta.isEmpty) return delta;
     //ensure insert a new line at the final to avoid any conflict with assertions
     final Operation lastOpdata = delta.last;
     final bool lastDataIsNotNewLine = lastOpdata.data.toString() != '\n';
@@ -313,5 +290,27 @@ class HtmlToDelta {
     }
 
     return operations;
+  }
+
+  /// Converts [node] with the first of the [customBlocks] that matches it.
+  ///
+  /// Returns null if none of them does.
+  List<Operation>? _customBlockToOperation(
+    dom.Node node,
+    Delta delta,
+    bool nextIsBlock,
+  ) {
+    if (node is! dom.Element) return null;
+    final CustomHtmlPart? customBlock =
+        customBlocks?.where((block) => block.matches(node)).firstOrNull;
+    if (customBlock == null) return null;
+
+    final List<Operation> operations = customBlock.convert(node);
+    final Operation? last =
+        operations.lastOrNull ?? (delta.isEmpty ? null : delta.last);
+    if (!nextIsBlock || last == null || last.data.toString().endsWith('\n')) {
+      return operations;
+    }
+    return [...operations, Operation.insert('\n')];
   }
 }
