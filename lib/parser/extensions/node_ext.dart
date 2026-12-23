@@ -29,10 +29,14 @@ extension NodeExt on Element {
   ///Ensure to detect span html tags
   bool get isSpan => localName == 'span';
   bool get isBlock =>
-      isList || isHeader || isDivBlock || isBlockquote || isCodeBlock;
+      isParagraph ||
+      isList ||
+      isHeader ||
+      isDivBlock ||
+      isBlockquote ||
+      isCodeBlock;
   bool get isInline =>
       isSpan ||
-      isParagraph ||
       isLink ||
       isStrong ||
       isStrike ||
